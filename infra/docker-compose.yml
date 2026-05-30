@@ -1,0 +1,53 @@
+# infra/docker-compose.yml
+services:
+  db:
+    image: postgres:16
+    container_name: gtm_db
+    environment:
+      POSTGRES_DB: gtm_platform
+      POSTGRES_USER: gtm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gtm_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gtm -d gtm_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.backend
+    container_name: gtm_backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://gtm:${POSTGRES_PASSWORD:-gtm_password}@db:5432/gtm_platform
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-DUMMY_OPENAI_KEY}
+      APOLLO_API_KEY: ${APOLLO_API_KEY:-DUMMY_APOLLO_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-gAAAAABmWS5zDUMMYKEY=}
+      SEED_ON_STARTUP: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../prospect
+      dockerfile: ../infra/Dockerfile.frontend
+    container_name: gtm_frontend
+    environment:
+      VITE_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
